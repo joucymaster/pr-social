@@ -178,7 +178,15 @@ Jangan commit file data tracker atau screenshot pribadi ke GitHub.
 
 Script ini **bukan bot pr.social**. Server hanya berjalan di `127.0.0.1`, akun dan misinya dummy, dan client menolak host selain `localhost`, `127.0.0.1`, atau `::1` sebelum meminta password.
 
-Demo satu perintah:
+Auto-misi dan laporan langsung di Termux:
+
+```bash
+python lab/mission_lab.py auto
+```
+
+Laporan menampilkan total misi, berhasil, gagal, misi prioritas selesai, reward dummy, estimasi waktu manual, durasi eksekusi, dan rincian setiap misi. Laporan JSON dan teks juga disimpan ke `~/cyber-lab/pr-social/lab-reports/`. Gunakan `--no-report` bila hanya ingin laporan tampil di Termux, atau `--limit 3` untuk membatasi jumlah misi.
+
+Perintah `demo` tetap tersedia sebagai alias alur yang sama:
 
 ```bash
 python lab/mission_lab.py demo

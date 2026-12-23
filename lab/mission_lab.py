@@ -49,11 +49,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import defaultdict, deque
+from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 ALLOWED_HOSTS = {"localhost", "127.0.0.1", "::1"}
@@ -438,8 +440,9 @@ class LabClient:
             },
         )
         if status != 200:
-            raise SystemExit(
-                f"Gagal menyelesaikan misi dummy #{mission['id']}: HTTP {status} {body}"
+            raise RuntimeError(
+                f"HTTP {status} saat menyelesaikan misi dummy "
+                f"#{mission['id']}: {body}"
             )
         reward = float(mission["reward_usd"])
         minutes = float(mission["estimated_minutes"])
@@ -448,21 +451,145 @@ class LabClient:
             f"| ${reward:.4f} | ${reward / minutes:.4f}/menit"
         )
 
-    def run_auto_missions(self, *, delay: float, limit: int) -> int:
+    def run_auto_missions(
+        self, *, delay: float, limit: int
+    ) -> dict[str, Any]:
+        started_at = datetime.now(timezone.utc)
+        started = time.monotonic()
         missions = [m for m in self.missions() if m.get("status") == "pending"]
         if limit > 0:
             missions = missions[:limit]
 
         print(f"Antrean misi dummy: {len(missions)} misi")
-        total_reward = 0.0
+        results: list[dict[str, Any]] = []
         for mission in missions:
             if delay > 0:
                 time.sleep(delay)
-            self.complete(mission)
-            total_reward += float(mission["reward_usd"])
+            reward = float(mission["reward_usd"])
+            minutes = float(mission["estimated_minutes"])
+            result: dict[str, Any] = {
+                "id": int(mission["id"]),
+                "platform": str(mission["platform"]),
+                "type": str(mission["type"]),
+                "priority": (
+                    str(mission["platform"]) in PRIORITY_PLATFORMS
+                    and str(mission["type"]).lower() in PRIORITY_TYPES
+                ),
+                "reward_usd": reward,
+                "estimated_minutes": minutes,
+                "reward_per_minute": reward / minutes if minutes else 0,
+                "status": "failed",
+                "error": None,
+            }
+            try:
+                self.complete(mission)
+                result["status"] = "done"
+            except RuntimeError as exc:
+                result["error"] = str(exc)
+                print(f"[FAIL] #{mission['id']} {exc}")
+            results.append(result)
 
-        print(f"[OK] Selesai. Total reward dummy: ${total_reward:.4f}")
-        return len(missions)
+        finished_at = datetime.now(timezone.utc)
+        done = [item for item in results if item["status"] == "done"]
+        failed = [item for item in results if item["status"] != "done"]
+        return {
+            "lab": "mission_lab",
+            "version": VERSION,
+            "started_at": started_at.isoformat(),
+            "finished_at": finished_at.isoformat(),
+            "duration_seconds": round(time.monotonic() - started, 3),
+            "total_missions": len(results),
+            "done": len(done),
+            "failed": len(failed),
+            "priority_done": sum(1 for item in done if item["priority"]),
+            "total_reward_usd": round(
+                sum(float(item["reward_usd"]) for item in done), 6
+            ),
+            "estimated_minutes": round(
+                sum(float(item["estimated_minutes"]) for item in done), 3
+            ),
+            "results": results,
+        }
+
+
+def format_report(report: dict[str, Any]) -> str:
+    lines = [
+        "",
+        "=" * 52,
+        "LAPORAN AUTO MISI LAB LOKAL",
+        "=" * 52,
+        f"Waktu mulai     : {report['started_at']}",
+        f"Waktu selesai   : {report['finished_at']}",
+        f"Durasi eksekusi : {report['duration_seconds']:.3f} detik",
+        f"Total misi      : {report['total_missions']}",
+        f"Berhasil        : {report['done']}",
+        f"Gagal           : {report['failed']}",
+        f"Prioritas selesai: {report['priority_done']}",
+        f"Reward dummy    : ${report['total_reward_usd']:.4f}",
+        f"Estimasi manual : {report['estimated_minutes']:g} menit",
+        "",
+        "Rincian misi:",
+    ]
+    if not report["results"]:
+        lines.append("  Tidak ada misi pending.")
+    for index, item in enumerate(report["results"], start=1):
+        status = "DONE" if item["status"] == "done" else "FAIL"
+        priority = " [PRIORITAS]" if item["priority"] else ""
+        lines.append(
+            f"  {index}. [{status}] #{item['id']} "
+            f"{item['platform']} / {item['type']}{priority} | "
+            f"${item['reward_usd']:.4f} | "
+            f"${item['reward_per_minute']:.4f}/menit"
+        )
+        if item.get("error"):
+            lines.append(f"     Error: {item['error']}")
+    lines.append("=" * 52)
+    return "\n".join(lines)
+
+
+def save_report(
+    report: dict[str, Any], report_path: str | None, *, no_report: bool
+) -> Path | None:
+    if no_report:
+        return None
+    if report_path:
+        path = Path(report_path).expanduser()
+    else:
+        timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        path = (
+            Path.home()
+            / "cyber-lab"
+            / "pr-social"
+            / "lab-reports"
+            / f"mission-lab-{timestamp}.json"
+        )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    text_path = path.with_suffix(".txt")
+    text_path.write_text(format_report(report) + "\n", encoding="utf-8")
+    return path
+
+
+def finish_with_report(
+    report: dict[str, Any], args: argparse.Namespace
+) -> None:
+    print(format_report(report))
+    saved = save_report(report, args.report, no_report=args.no_report)
+    if saved:
+        print(f"Laporan JSON tersimpan: {saved}")
+        print(f"Laporan teks tersimpan: {saved.with_suffix('.txt')}")
+
+
+def add_report_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--report",
+        help="Path file laporan JSON khusus",
+    )
+    parser.add_argument(
+        "--no-report",
+        action="store_true",
+        help="Tampilkan laporan di Termux tanpa menyimpan file",
+    )
 
 
 def cmd_client(args: argparse.Namespace) -> None:
@@ -473,7 +600,8 @@ def cmd_client(args: argparse.Namespace) -> None:
         "Password dummy: "
     )
     client.login(username, password)
-    client.run_auto_missions(delay=args.delay, limit=args.limit)
+    report = client.run_auto_missions(delay=args.delay, limit=args.limit)
+    finish_with_report(report, args)
 
 
 def cmd_demo(args: argparse.Namespace) -> None:
@@ -485,8 +613,8 @@ def cmd_demo(args: argparse.Namespace) -> None:
         print(f"Mission Lab demo lokal di http://{HOST}:{port}")
         client = LabClient(f"http://{HOST}:{port}")
         client.login(lab_username(), lab_password())
-        completed = client.run_auto_missions(delay=args.delay, limit=args.limit)
-        print(f"Demo berhasil: {completed} misi dummy selesai.")
+        report = client.run_auto_missions(delay=args.delay, limit=args.limit)
+        finish_with_report(report, args)
     finally:
         server.shutdown()
         server.server_close()
@@ -500,10 +628,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_demo = sub.add_parser("demo", help="Jalankan server dan client dummy sekaligus")
+    p_demo = sub.add_parser(
+        "demo", help="Jalankan server dan client dummy sekaligus"
+    )
     p_demo.add_argument("--delay", type=float, default=0.2)
     p_demo.add_argument("--limit", type=int, default=0)
+    add_report_options(p_demo)
     p_demo.set_defaults(func=cmd_demo)
+
+    p_auto = sub.add_parser(
+        "auto",
+        help="Auto-misi lab lokal lalu tampilkan laporan langsung di Termux",
+    )
+    p_auto.add_argument("--delay", type=float, default=0.2)
+    p_auto.add_argument("--limit", type=int, default=0)
+    add_report_options(p_auto)
+    p_auto.set_defaults(func=cmd_demo)
 
     p_server = sub.add_parser("server", help="Jalankan server misi dummy lokal")
     p_server.add_argument("--port", type=int, default=DEFAULT_PORT)
@@ -514,6 +654,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_client.add_argument("--username", help="Username dummy lab")
     p_client.add_argument("--delay", type=float, default=0.5)
     p_client.add_argument("--limit", type=int, default=0)
+    add_report_options(p_client)
     p_client.set_defaults(func=cmd_client)
 
     return parser
