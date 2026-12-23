@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-VERSION = "1.4.1"
+VERSION = "1.5.0"
 DATA_FILE = Path.home() / ".pr_social_tracker.json"
 BASE_DIR = Path.home() / "cyber-lab" / "pr-social"
 SCREENSHOT_DIR = BASE_DIR / "screenshots"
@@ -764,6 +764,193 @@ def cmd_doctor(_args: argparse.Namespace) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Menu interaktif: input data cukup memilih angka
+# ---------------------------------------------------------------------------
+
+def prompt_choice(title: str, options: list[str]) -> int | None:
+    """Tampilkan pilihan bernomor. Return indeks 0-based atau None jika batal."""
+    while True:
+        print(f"\n{title}")
+        for index, option in enumerate(options, start=1):
+            print(f"  {index}. {option}")
+        print("  0. Batal / kembali")
+        answer = input("Pilih nomor: ").strip().lower()
+        if answer in {"0", "q", "batal"}:
+            return None
+        if answer.isdigit() and 1 <= int(answer) <= len(options):
+            return int(answer) - 1
+        print("Pilihan tidak valid. Masukkan nomor yang tersedia.")
+
+
+def prompt_text(label: str, *, default: str = "") -> str:
+    suffix = f" [{default}]" if default else ""
+    value = input(f"{label}{suffix}: ").strip()
+    return value or default
+
+
+def parse_decimal(value: str) -> float:
+    """Terima desimal titik maupun koma, misalnya 0.004 atau 0,004."""
+    normalized = value.strip().replace("$", "").replace(" ", "")
+    if "," in normalized and "." not in normalized:
+        normalized = normalized.replace(",", ".")
+    return float(normalized)
+
+
+def prompt_decimal(
+    label: str, *, default: float | None = None, minimum: float = 0
+) -> float | None:
+    while True:
+        default_text = "" if default is None else str(default)
+        value = prompt_text(label, default=default_text)
+        if value.lower() in {"q", "batal"}:
+            return None
+        try:
+            number = parse_decimal(value)
+        except ValueError:
+            print("Angka tidak valid. Contoh: 0.004 atau 0,004")
+            continue
+        if number < minimum or (minimum == 0 and number <= 0 and "menit" in label.lower()):
+            print("Angka harus lebih besar dari 0.")
+            continue
+        return number
+
+
+def add_task_wizard() -> None:
+    """Form tambah tugas berbasis pilihan agar input di Termux lebih mudah."""
+    print("\n=== TAMBAH TUGAS ===")
+
+    platforms = ["Instagram", "MAX", "TikTok", "YouTube", "Lainnya (ketik sendiri)"]
+    platform_index = prompt_choice("Platform:", platforms)
+    if platform_index is None:
+        print("Penambahan tugas dibatalkan.")
+        return
+    platform = platforms[platform_index]
+    if platform.startswith("Lainnya"):
+        platform = prompt_text("Nama platform")
+        if not platform:
+            print("Nama platform kosong. Penambahan tugas dibatalkan.")
+            return
+
+    task_types = ["like", "follow", "subscribe", "comment", "view", "Lainnya (ketik sendiri)"]
+    type_index = prompt_choice("Jenis misi:", task_types)
+    if type_index is None:
+        print("Penambahan tugas dibatalkan.")
+        return
+    task_type = task_types[type_index]
+    if task_type.startswith("Lainnya"):
+        task_type = prompt_text("Jenis misi")
+        if not task_type:
+            print("Jenis misi kosong. Penambahan tugas dibatalkan.")
+            return
+
+    reward = prompt_decimal("Reward USD (contoh 0,004)")
+    if reward is None:
+        print("Penambahan tugas dibatalkan.")
+        return
+
+    minutes = prompt_decimal("Estimasi waktu menit", default=1.0)
+    if minutes is None:
+        print("Penambahan tugas dibatalkan.")
+        return
+
+    while True:
+        url = prompt_text("Link tugas (https://...)")
+        if url.lower() in {"q", "batal"}:
+            print("Penambahan tugas dibatalkan.")
+            return
+        parsed = urlparse(url)
+        if parsed.scheme == "https" and parsed.netloc:
+            break
+        print("Link harus diawali https:// dan valid.")
+
+    rate = reward / minutes if minutes else 0
+    print("\nPeriksa data:")
+    print(f"  Platform : {platform}")
+    print(f"  Misi     : {task_type}")
+    print(f"  Reward   : ${reward:.4f}")
+    print(f"  Estimasi : {minutes:g} menit (${rate:.4f}/menit)")
+    print(f"  Link     : {url}")
+    confirm = input("Simpan tugas ini? [Y/n] ").strip().lower()
+    if confirm in {"n", "no", "tidak", "q"}:
+        print("Penambahan tugas dibatalkan.")
+        return
+
+    cmd_add(
+        argparse.Namespace(
+            platform=platform,
+            task=task_type,
+            reward=reward,
+            minutes=minutes,
+            url=url,
+        )
+    )
+
+
+def menu_summary() -> str:
+    try:
+        tasks = load_tasks(create_if_missing=True)
+    except SystemExit:
+        return "Data tracker belum bisa dibaca."
+    pending = [task for task in tasks if task.get("status") == "pending"]
+    priority = [task for task in pending if is_priority_task(task)]
+    done = [task for task in tasks if task.get("status") == "done"]
+    return (
+        f"Pending prioritas: {len(priority)} | "
+        f"Pending total: {len(pending)} | Selesai: {len(done)}"
+    )
+
+
+def cmd_menu(_args: argparse.Namespace) -> None:
+    """Menu utama interaktif untuk penggunaan sehari-hari di Termux."""
+    while True:
+        print("\n" + "=" * 44)
+        print(f"  PR SOCIAL TRACKER v{VERSION}")
+        print(f"  {menu_summary()}")
+        print("=" * 44)
+        print("  1. Login pr.social di browser")
+        print("  2. Tambah tugas")
+        print("  3. Lihat antrean prioritas")
+        print("  4. Mode kerja berurutan")
+        print("  5. Statistik")
+        print("  6. Cek screenshot")
+        print("  0. Keluar")
+
+        try:
+            choice = input("Pilih nomor: ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print("\nSampai jumpa.")
+            return
+
+        try:
+            if choice in {"0", "q", "keluar"}:
+                print("Sampai jumpa.")
+                return
+            if choice == "1":
+                cmd_login(argparse.Namespace(no_open=False))
+            elif choice == "2":
+                add_task_wizard()
+            elif choice == "3":
+                cmd_queue(argparse.Namespace(limit=10, all=False, sort="rate"))
+            elif choice == "4":
+                cmd_work(
+                    argparse.Namespace(limit=0, no_open=False, dir=None, sort="rate")
+                )
+            elif choice == "5":
+                cmd_stats(argparse.Namespace())
+            elif choice == "6":
+                cmd_verify_screenshots(argparse.Namespace())
+                cmd_missing_screenshots(argparse.Namespace())
+            else:
+                print("Pilihan tidak valid. Masukkan nomor 0-6.")
+        except (EOFError, KeyboardInterrupt):
+            print("\nDibatalkan. Kembali ke menu.")
+        except SystemExit as exc:
+            # Error validasi dari sub-perintah ditampilkan tanpa keluar menu.
+            if exc.code not in (None, 0):
+                print(exc.code)
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -935,10 +1122,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_doctor = sub.add_parser("doctor", help="Periksa konfigurasi dan folder")
     p_doctor.set_defaults(func=cmd_doctor)
 
+    p_menu = sub.add_parser(
+        "menu",
+        help="Buka menu interaktif berbasis pilihan nomor",
+    )
+    p_menu.set_defaults(func=cmd_menu)
+
     return parser
 
 
 def main() -> int:
+    # Jalankan `prs` tanpa argumen di terminal interaktif untuk membuka menu.
+    # Di pipe/script non-interaktif, tampilkan bantuan seperti CLI biasa.
+    if len(sys.argv) == 1 and sys.stdin.isatty():
+        cmd_menu(argparse.Namespace())
+        return 0
+
     args = build_parser().parse_args()
     args.func(args)
     return 0

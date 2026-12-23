@@ -74,6 +74,32 @@ Sesuaikan path clone jika kamu menyimpannya di folder lain.
 
 ## Cara pakai
 
+### Menu interaktif (paling mudah)
+
+Setelah instalasi, jalankan `prs` tanpa argumen atau `prs menu`:
+
+```bash
+prs
+```
+
+Tampilan menu berbasis pilihan nomor:
+
+```text
+============================================
+  PR SOCIAL TRACKER
+  Pending prioritas: 0 | Pending total: 0 | Selesai: 0
+============================================
+  1. Login pr.social di browser
+  2. Tambah tugas
+  3. Lihat antrean prioritas
+  4. Mode kerja berurutan
+  5. Statistik
+  6. Cek screenshot
+  0. Keluar
+```
+
+Pada menu **Tambah tugas**, platform dan jenis misi dipilih dengan nomor. Reward dapat ditulis dengan koma desimal, misalnya `0,004`. Script menampilkan ringkasan data sebelum menyimpannya.
+
 Buka halaman login pr.social di browser Android:
 
 ```bash
