@@ -74,6 +74,14 @@ Sesuaikan path clone jika kamu menyimpannya di folder lain.
 
 ## Cara pakai
 
+Buka halaman login pr.social di browser Android:
+
+```bash
+prs login
+```
+
+Login dilakukan manual di browser. Script tidak meminta atau menyimpan email, password, cookie, token, maupun OTP. Jangan masukkan kredensial ke Termux atau script.
+
 Tambah tugas:
 
 ```bash

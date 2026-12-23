@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 DATA_FILE = Path.home() / ".pr_social_tracker.json"
 BASE_DIR = Path.home() / "cyber-lab" / "pr-social"
 SCREENSHOT_DIR = BASE_DIR / "screenshots"
@@ -462,6 +462,28 @@ def cmd_next(args: argparse.Namespace) -> None:
         print(f"prs done {task['id']} --latest")
 
 
+def cmd_login(args: argparse.Namespace) -> None:
+    """Buka halaman login pr.social di browser Android.
+
+    Login tetap dilakukan manual di browser. Script tidak meminta,
+    menerima, atau menyimpan email, password, cookie, token, maupun OTP.
+    """
+    url = "https://pr.social/login"
+    if args.no_open:
+        print(url)
+        return
+
+    opener = shutil.which("termux-open-url")
+    if opener:
+        subprocess.run([opener, url], check=False)
+        print("Halaman login pr.social dibuka di browser.")
+        print("Login manual di browser; jangan masukkan password ke Termux/script.")
+    else:
+        print("termux-open-url tidak ditemukan. Buka alamat ini di browser:")
+        print(url)
+        print("Di Termux, termux-open-url biasanya tersedia dari paket termux-tools.")
+
+
 def cmd_work(args: argparse.Namespace) -> None:
     """Mode kerja semi-otomatis yang tetap manual pada engagement-nya.
 
@@ -827,6 +849,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add_sort_option(p_next)
     p_next.set_defaults(func=cmd_next)
+
+    p_login = sub.add_parser(
+        "login",
+        help="Buka halaman login pr.social di browser (login tetap manual)",
+    )
+    p_login.add_argument(
+        "--no-open",
+        action="store_true",
+        help="Hanya tampilkan URL login, jangan buka browser",
+    )
+    p_login.set_defaults(func=cmd_login)
 
     p_work = sub.add_parser(
         "work",
