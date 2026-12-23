@@ -170,3 +170,25 @@ Isi `--minutes` dengan estimasi waktu pengerjaan yang realistis. Jika tidak diis
 - Screenshot: `~/cyber-lab/pr-social/screenshots/Tahun/Bulan/Tanggal/`
 
 Jangan commit file data tracker atau screenshot pribadi ke GitHub.
+
+
+## Mission Lab lokal: login + auto-misi dummy
+
+`lab/mission_lab.py` adalah laboratorium cybersecurity lokal untuk mempelajari form login, session cookie, CSRF token, cookie jar, antrean misi, reward per menit, dan rate limit.
+
+Script ini **bukan bot pr.social**. Server hanya berjalan di `127.0.0.1`, akun dan misinya dummy, dan client menolak host selain `localhost`, `127.0.0.1`, atau `::1` sebelum meminta password.
+
+Demo satu perintah:
+
+```bash
+python lab/mission_lab.py demo
+```
+
+Server dan client terpisah di dua sesi Termux:
+
+```bash
+python lab/mission_lab.py server
+python lab/mission_lab.py client
+```
+
+Akun dummy default adalah `student` / `lab-only`. Ganti lewat environment variable `LAB_USER` dan `LAB_PASSWORD` bila ingin latihan konfigurasi.
