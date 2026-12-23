@@ -1,0 +1,5 @@
+__pycache__/
+*.py[cod]
+.pr_social_tracker.json
+screenshots/
+*.tmp
