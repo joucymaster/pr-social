@@ -55,7 +55,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 ALLOWED_HOSTS = {"localhost", "127.0.0.1", "::1"}
@@ -621,6 +621,108 @@ def cmd_demo(args: argparse.Namespace) -> None:
         thread.join(timeout=5)
 
 
+def report_dir() -> Path:
+    return Path.home() / "cyber-lab" / "pr-social" / "lab-reports"
+
+
+def show_latest_report() -> None:
+    directory = report_dir()
+    reports = (
+        sorted(directory.glob("*.txt"), key=lambda path: path.stat().st_mtime)
+        if directory.is_dir()
+        else []
+    )
+    if not reports:
+        print("Belum ada laporan. Jalankan menu 1 untuk auto-misi lab.")
+        return
+    latest = reports[-1]
+    print(f"\nLaporan terakhir: {latest}")
+    print(latest.read_text(encoding="utf-8"))
+
+
+def prompt_positive_int(label: str, default: int) -> int:
+    while True:
+        value = input(f"{label} [{default}]: ").strip()
+        if not value:
+            return default
+        if value.isdigit() and int(value) > 0:
+            return int(value)
+        print("Masukkan angka bulat lebih besar dari 0.")
+
+
+def menu_auto_args(limit: int = 0) -> argparse.Namespace:
+    return argparse.Namespace(
+        delay=0.2,
+        limit=limit,
+        report=None,
+        no_report=False,
+    )
+
+
+def cmd_menu(_args: argparse.Namespace) -> None:
+    while True:
+        print("\n" + "=" * 52)
+        print(f"  MISSION LAB LOKAL v{VERSION}")
+        print("  Login dummy + auto-misi + laporan Termux")
+        print("=" * 52)
+        print("  1. Auto misi semua + laporan")
+        print("  2. Auto misi terbatas + laporan")
+        print("  3. Lihat laporan terakhir")
+        print("  4. Jalankan server lokal saja")
+        print("  5. Client ke server lokal")
+        print("  6. Info akun dummy dan keamanan")
+        print("  0. Keluar")
+
+        try:
+            choice = input("Pilih nomor: ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print("\nSampai jumpa.")
+            return
+
+        try:
+            if choice in {"0", "q", "keluar"}:
+                print("Sampai jumpa.")
+                return
+            if choice == "1":
+                cmd_demo(menu_auto_args())
+            elif choice == "2":
+                limit = prompt_positive_int("Jumlah misi yang dikerjakan", 3)
+                cmd_demo(menu_auto_args(limit=limit))
+            elif choice == "3":
+                show_latest_report()
+            elif choice == "4":
+                print("Server lokal berjalan. Tekan Ctrl+C untuk kembali ke menu.")
+                cmd_server(argparse.Namespace(port=DEFAULT_PORT))
+            elif choice == "5":
+                cmd_client(
+                    argparse.Namespace(
+                        base_url=f"http://{HOST}:{DEFAULT_PORT}",
+                        username=None,
+                        delay=0.5,
+                        limit=0,
+                        report=None,
+                        no_report=False,
+                    )
+                )
+            elif choice == "6":
+                print("\nAkun dummy default:")
+                print(f"  username: {lab_username()}")
+                print(f"  password: {lab_password()}")
+                print("\nKeamanan lab:")
+                print("  - Server hanya berjalan di 127.0.0.1")
+                print("  - Client menolak host eksternal")
+                print("  - Session cookie memakai HttpOnly dan SameSite=Strict")
+                print("  - Login dan penyelesaian misi memakai CSRF token")
+                print("  - Laporan disimpan di ~/cyber-lab/pr-social/lab-reports/")
+            else:
+                print("Pilihan tidak valid. Masukkan nomor 0-6.")
+        except (EOFError, KeyboardInterrupt):
+            print("\nDibatalkan. Kembali ke menu.")
+        except SystemExit as exc:
+            if exc.code not in (None, 0):
+                print(exc.code)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Lab lokal login + auto-misi dummy untuk belajar cybersecurity"
@@ -657,10 +759,19 @@ def build_parser() -> argparse.ArgumentParser:
     add_report_options(p_client)
     p_client.set_defaults(func=cmd_client)
 
+    p_menu = sub.add_parser(
+        "menu", help="Buka menu pilihan interaktif untuk lab lokal"
+    )
+    p_menu.set_defaults(func=cmd_menu)
+
     return parser
 
 
 def main() -> int:
+    if len(sys.argv) == 1 and sys.stdin.isatty():
+        cmd_menu(argparse.Namespace())
+        return 0
+
     args = build_parser().parse_args()
     args.func(args)
     return 0

@@ -178,6 +178,20 @@ Jangan commit file data tracker atau screenshot pribadi ke GitHub.
 
 Script ini **bukan bot pr.social**. Server hanya berjalan di `127.0.0.1`, akun dan misinya dummy, dan client menolak host selain `localhost`, `127.0.0.1`, atau `::1` sebelum meminta password.
 
+Menu pilihan lab:
+
+```bash
+python lab/mission_lab.py
+```
+
+atau:
+
+```bash
+python lab/mission_lab.py menu
+```
+
+Menu menyediakan auto-misi semua, auto-misi terbatas, laporan terakhir, server lokal, client lokal, dan info keamanan lab.
+
 Auto-misi dan laporan langsung di Termux:
 
 ```bash
