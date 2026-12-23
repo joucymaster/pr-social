@@ -12,6 +12,7 @@ Script Python untuk mencatat tugas manual pr.social, mengatur antrean berdasarka
 - Antrean prioritas untuk misi **like/follow** di **Instagram, MAX, TikTok, dan YouTube**.
 - Urutan default: **reward per menit tertinggi**.
 - Mode urutan alternatif: reward nominal tertinggi atau urutan platform.
+- Mode kerja berurutan `prs work`: script membuka tugas prioritas satu per satu, menunggu pengguna mengerjakan like/follow manual dan mengambil screenshot, lalu memasang screenshot, menandai selesai, dan lanjut ke tugas berikutnya.
 - Pengatur screenshot: pasang screenshot terbaru, beri nama rapi, catat SHA-256, deteksi duplikat, verifikasi file, dan cari tugas selesai yang belum punya screenshot.
 - Data tersimpan lokal di `~/.pr_social_tracker.json`.
 - Screenshot tersimpan di `~/cyber-lab/pr-social/screenshots/`.
@@ -99,7 +100,15 @@ prs queue --sort reward
 prs queue --sort platform
 ```
 
-Setelah tugas dikerjakan manual dan screenshot diambil, tandai selesai sekaligus pasang screenshot terbaru:
+Mode kerja berurutan yang paling praktis:
+
+```bash
+prs work
+```
+
+Script akan membuka tugas prioritas berikutnya. Kerjakan like/follow sendiri, ambil screenshot, kembali ke Termux, tekan Enter, lalu konfirmasi screenshot terbaru. Setelah itu script menandai tugas selesai dan membuka tugas berikutnya. Ketik `s` untuk melewati tugas atau `q` untuk berhenti. Batasi jumlah tugas dalam satu sesi dengan misalnya `prs work --limit 10`.
+
+Setelah tugas dikerjakan manual dan screenshot diambil, kamu juga bisa menandai selesai sekaligus memasang screenshot terbaru secara manual:
 
 ```bash
 prs done 1 --latest

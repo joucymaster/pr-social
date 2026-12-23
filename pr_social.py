@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 DATA_FILE = Path.home() / ".pr_social_tracker.json"
 BASE_DIR = Path.home() / "cyber-lab" / "pr-social"
 SCREENSHOT_DIR = BASE_DIR / "screenshots"
@@ -462,6 +462,93 @@ def cmd_next(args: argparse.Namespace) -> None:
         print(f"prs done {task['id']} --latest")
 
 
+def cmd_work(args: argparse.Namespace) -> None:
+    """Mode kerja semi-otomatis yang tetap manual pada engagement-nya.
+
+    Script memilih tugas prioritas berikutnya, membuka link, menunggu
+    pengguna mengerjakan like/follow sendiri dan mengambil screenshot,
+    lalu memasang screenshot terbaru, menandai selesai, dan lanjut ke
+    tugas berikutnya. Script tidak melakukan engagement otomatis.
+    """
+    if args.limit < 0:
+        raise SystemExit("--limit tidak boleh negatif.")
+
+    skipped_ids: set[int] = set()
+    completed = 0
+
+    print("Mode kerja manual terbantu aktif.")
+    print("Script membuka tugas satu per satu; like/follow tetap kamu lakukan sendiri.")
+    print("Ketik q untuk berhenti, s untuk melewati tugas saat ini.\n")
+
+    while args.limit == 0 or completed < args.limit:
+        tasks = load_tasks()
+        pending = [
+            task
+            for task in tasks
+            if task.get("status") == "pending"
+            and is_priority_task(task)
+            and int(task.get("id", 0)) not in skipped_ids
+        ]
+        if not pending:
+            print("Antrean prioritas selesai atau semua tugas dilewati.")
+            break
+
+        task = sorted_by_priority(pending, args.sort)[0]
+        print(format_task(task, position=completed + 1))
+
+        if args.no_open:
+            print(f"Link: {task['url']}")
+        else:
+            opener = shutil.which("termux-open-url")
+            if opener:
+                subprocess.run([opener, task["url"]], check=False)
+                print("Link dibuka di aplikasi/browser.")
+            else:
+                print("termux-open-url tidak ditemukan. Buka link ini manual:")
+                print(task["url"])
+
+        try:
+            answer = input(
+                "Setelah like/follow manual dan screenshot, tekan Enter "
+                "[Enter=selesai, s=skip, q=berhenti]: "
+            ).strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            print("\nMode kerja dihentikan. Tugas belum ditandai selesai.")
+            break
+
+        if answer == "q":
+            print("Mode kerja dihentikan.")
+            break
+        if answer == "s":
+            skipped_ids.add(int(task["id"]))
+            print(f"Tugas #{task['id']} dilewati untuk sesi ini.\n")
+            continue
+        if answer:
+            print("Input tidak dikenali. Mode kerja dihentikan agar tidak salah tandai.")
+            break
+
+        # Muat ulang data sebelum menulis, untuk mengurangi risiko menimpa
+        # perubahan yang mungkin terjadi selama pengguna mengerjakan tugas.
+        tasks = load_tasks()
+        task = find_task(tasks, int(task["id"]))
+        candidate = newest_screenshot(args.dir).resolve()
+        if not confirm_latest(candidate, int(task["id"]), yes=False):
+            print(
+                "Screenshot tidak dikonfirmasi. Tugas tetap pending dan "
+                "mode kerja dihentikan."
+            )
+            break
+
+        destination = attach_screenshot_to_task(tasks, task, candidate)
+        task["status"] = "done"
+        task["completed_at"] = now_iso()
+        save_tasks(tasks)
+        completed += 1
+        print(f"[OK] Tugas #{task['id']} selesai. Screenshot: {destination}\n")
+
+    print(f"Sesi selesai: {completed} tugas ditandai selesai.")
+
+
 def cmd_open(args: argparse.Namespace) -> None:
     task = find_task(load_tasks(), args.id)
     opener = shutil.which("termux-open-url")
@@ -740,6 +827,25 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add_sort_option(p_next)
     p_next.set_defaults(func=cmd_next)
+
+    p_work = sub.add_parser(
+        "work",
+        help="Mode kerja berurutan: buka tugas, tunggu manual, pasang screenshot",
+    )
+    p_work.add_argument(
+        "--limit",
+        type=int,
+        default=0,
+        help="Maksimal tugas selesai dalam sesi ini (0 = sampai antrean habis)",
+    )
+    p_work.add_argument(
+        "--no-open",
+        action="store_true",
+        help="Jangan buka link otomatis, hanya tampilkan URL",
+    )
+    p_work.add_argument("--dir", help="Folder screenshot khusus")
+    add_sort_option(p_work)
+    p_work.set_defaults(func=cmd_work)
 
     p_open = sub.add_parser("open", help="Buka link tugas untuk dikerjakan manual")
     p_open.add_argument("id", type=int)
